@@ -174,6 +174,10 @@ class Conversation {
   /** 最近一次请求的真实/估算 token，用于校准与展示 */
   private lastUsage: { actual: number; estimated: number; cacheHit: number | null } | null = null
 
+  onPhaseChange: ((phase: Phase) => void) | null = null
+  isRealtimeActive: (() => boolean) | null = null
+  onRealtimeCancelUtterance: (() => void) | null = null
+
   get currentPhase(): Phase {
     return this.phase
   }
@@ -182,6 +186,7 @@ class Conversation {
     this.phase = phase
     broadcastPhase(phase)
     if (note) sendBubble({ type: 'phase', phase, note })
+    this.onPhaseChange?.(phase)
   }
 
   private notify(
@@ -213,6 +218,7 @@ class Conversation {
   /* ------------------------------------------------------------ hotkey ---- */
 
   onHotkey(phase: 'down' | 'up'): void {
+    if (this.isRealtimeActive?.()) return
     const s = settingsStore.get()
     // 降级监听拿不到真实的按下/抬起时序，只能按"切换模式"处理（REVIEW C7）
     const mode = effectiveVoiceMode(s.voice.mode, isHotkeyFallback())
@@ -431,6 +437,7 @@ class Conversation {
 
   /** 气泡里打字发送：打断当前播报/录音，走与语音完全相同的回答流程 */
   async respondText(raw: string): Promise<void> {
+    this.onRealtimeCancelUtterance?.()
     const text = raw.trim()
     if (!text) return
     this.clearHideTimer()
@@ -440,6 +447,36 @@ class Conversation {
     }
     if (this.phase === 'speaking' || this.phase === 'thinking') this.interrupt()
     if (this.listening) this.cancelListening()
+    showBubble()
+    await this.respond(text)
+  }
+
+  setRealtimeListening(active: boolean): void {
+    if (active) {
+      const s = settingsStore.get()
+      this.clearHideTimer()
+      showBubble()
+      sendBubble({
+        type: 'meta',
+        assistantName: s.ui.assistantName,
+        silent: !s.tts.enabled || s.ui.muted,
+        hotkey: prettyChord(s.voice.hotkey)
+      })
+      sendBubble({ type: 'user', text: '', final: false })
+      this.setPhase('listening')
+    } else if (this.phase === 'listening') {
+      this.setPhase('idle')
+    }
+  }
+
+  resolveApprovalText(text: string): boolean {
+    if (resolvePendingByText(text, this.turnId) === null) return false
+    sendBubble({ type: 'user', text, final: true })
+    return true
+  }
+
+  async respondFromRealtime(text: string): Promise<void> {
+    this.clearHideTimer()
     showBubble()
     await this.respond(text)
   }
@@ -1074,6 +1111,7 @@ class Conversation {
   /* ----------------------------------------------------------- control ---- */
 
   switchDshRoute(): void {
+    this.onRealtimeCancelUtterance?.()
     this.stopEverything()
     this.ctxGen += 1
     this.compactAbort?.abort()
@@ -1106,6 +1144,7 @@ class Conversation {
 
   /** 清空多轮上下文：停掉当前播报，清历史与长期记忆，气泡回到空白状态 */
   clearContext(): void {
+    this.onRealtimeCancelUtterance?.()
     if (settingsStore.get().dsh.enabled) {
       this.stopEverything()
       sendBubble({ type: 'user', text: '', final: false })

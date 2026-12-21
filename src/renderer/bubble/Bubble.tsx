@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { BubbleNotice, Phase } from '@shared/types'
+import type { BubbleNotice, Phase, RealtimeState } from '@shared/types'
 import type { BubbleUpdate } from '@shared/ipc'
 
 interface State {
@@ -89,6 +89,7 @@ const clean = (text: string): string =>
 
 export default function Bubble(): React.ReactElement {
   const [state, setState] = useState<State>(initial)
+  const [rtState, setRtState] = useState<RealtimeState>('off')
   const [draft, setDraft] = useState('')
   const [copyFeedback, setCopyFeedback] = useState('')
   const cardRef = useRef<HTMLDivElement | null>(null)
@@ -99,6 +100,11 @@ export default function Bubble(): React.ReactElement {
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   useEffect(() => () => clearTimeout(copyTimer.current), [])
+
+  useEffect(() => {
+    void window.bwu.realtime.getState().then(setRtState)
+    return window.bwu.realtime.onState(setRtState)
+  }, [])
 
   const report = useCallback((): void => {
     const el = cardRef.current
@@ -219,6 +225,14 @@ export default function Bubble(): React.ReactElement {
           <span className="card__name">{state.name}</span>
           <div className="card__actions">
             <button
+              className={rtState !== 'off' ? 'rt-btn active' : 'rt-btn'}
+              title={rtState !== 'off' ? '关闭实时语音' : '开启全双工实时语音'}
+              onClick={() => void window.bwu.realtime.toggle()}
+            >
+              <span className="rt-btn__dot" />
+              <span>实时语音</span>
+            </button>
+            <button
               className={state.pinned ? 'icon-btn active' : 'icon-btn'}
               title={state.pinned ? '取消固定' : '固定气泡'}
               onClick={onPin}
@@ -310,7 +324,7 @@ export default function Bubble(): React.ReactElement {
 
           {!hasContent && !state.notice ? (
             <div className="empty">
-              <p>按住 {state.hotkey} 和我说句话</p>
+              <p>{rtState !== 'off' ? '直接开口和我说话' : `按住 ${state.hotkey} 和我说句话`}</p>
               <span>也可以在下面的输入框里打字</span>
             </div>
           ) : null}
@@ -355,7 +369,9 @@ export default function Bubble(): React.ReactElement {
 
         <footer className="card__foot">
           {state.phase === 'listening' ? (
-            <span className="hint-text">松开 {state.hotkey} 发送</span>
+            <span className="hint-text">
+              {rtState !== 'off' ? '正在聆听… 说完自动发送' : `松开 ${state.hotkey} 发送`}
+            </span>
           ) : isSpeaking || state.phase === 'thinking' || state.phase === 'acting' ? (
             <>
               <span className="wave" aria-hidden>
@@ -377,7 +393,9 @@ export default function Bubble(): React.ReactElement {
             </>
           ) : (
             <>
-              <span className="hint-text">按住 {state.hotkey} 继续说</span>
+              <span className="hint-text">
+                {rtState !== 'off' ? '实时语音中 · 直接说话或打断' : `按住 ${state.hotkey} 继续说`}
+              </span>
               {hasContent ? (
                 <button
                   className="ghost-btn ghost-btn--sm"

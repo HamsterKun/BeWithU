@@ -71,7 +71,7 @@ export class Recorder {
     }
   }
 
-  async start(deviceId: string, onPcm: (buf: ArrayBuffer) => void): Promise<void> {
+  async start(deviceId: string, onPcm: (buf: ArrayBuffer) => void, frameSamples = 1600): Promise<void> {
     if (this.active) return
     const gen = ++this.generation
     const ensureLive = (): void => {
@@ -101,7 +101,8 @@ export class Recorder {
       node = new AudioWorkletNode(ctx, 'pcm-capture', {
         numberOfInputs: 1,
         numberOfOutputs: 0,
-        channelCount: 1
+        channelCount: 1,
+        processorOptions: { frameSamples }
       })
       node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
         if (gen === this.generation) onPcm(e.data)

@@ -5,6 +5,11 @@ interface Chunk {
   rate: number
 }
 
+export interface AudioSink {
+  attach(ctx: AudioContext, source: AudioNode): Promise<void>
+  detach(source?: AudioNode | null, fallbackDestination?: AudioNode | null): void
+}
+
 /** 收尾守护：无声音在播且这么久没有新音频，就认定序号断了 */
 const DRAIN_IDLE_MS = 2500
 /** 音频时钟停滞超过此时间，视为设备异常。 */
@@ -28,6 +33,9 @@ export class Player {
   private endOfStream = false
   private reported = false
   private volume = 0.9
+  private aecSink: AudioSink | null = null
+  private aecEnabled = false
+  private sinkGen = 0
   /** 丢包兜底：endStream 后若长时间没有进展，强制收尾 */
   private drainGuard: number | null = null
   /** 最近一次有音频进展（收到分片 / 排期）的时间 */
@@ -40,6 +48,39 @@ export class Player {
     if (this.gain) this.gain.gain.value = this.volume
   }
 
+  async setAecSink(sink: AudioSink | null): Promise<void> {
+    const gen = ++this.sinkGen
+    if (!sink) {
+      this.aecEnabled = false
+      const prev = this.aecSink
+      this.aecSink = null
+      if (prev) {
+        if (this.ctx && this.analyser) prev.detach(this.analyser, this.ctx.destination)
+        else prev.detach()
+      }
+      return
+    }
+    const ctx = this.ensure()
+    const analyser = this.analyser!
+    this.aecSink?.detach()
+    try {
+      await sink.attach(ctx, analyser)
+      if (gen !== this.sinkGen) {
+        sink.detach(analyser, ctx.destination)
+        return
+      }
+      this.aecSink = sink
+      this.aecEnabled = true
+    } catch (e) {
+      if (gen === this.sinkGen) {
+        this.aecSink = null
+        this.aecEnabled = false
+        sink.detach(analyser, ctx.destination)
+      }
+      throw e
+    }
+  }
+
   private ensure(): AudioContext {
     if (!this.ctx) {
       this.ctx = new AudioContext({ latencyHint: 'interactive' })
@@ -48,7 +89,7 @@ export class Player {
       this.analyser = this.ctx.createAnalyser()
       this.analyser.fftSize = 256
       this.gain.connect(this.analyser)
-      this.analyser.connect(this.ctx.destination)
+      if (!this.aecEnabled) this.analyser.connect(this.ctx.destination)
       this.data = new Uint8Array(new ArrayBuffer(this.analyser.fftSize))
       this.ctx.onstatechange = () => {
         debug.state = this.ctx?.state ?? 'closed'

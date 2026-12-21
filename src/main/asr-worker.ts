@@ -3,9 +3,9 @@
  * 独立进程是为了：模型常驻内存不拖累主进程、崩溃不带崩 App、闲置可整进程回收。
  */
 
-const port = (process as unknown as { parentPort: { on: Function; postMessage: Function } }).parentPort
+import { initSherpa } from './services/sherpa-loader'
 
-export {}
+const port = (process as unknown as { parentPort: { on: Function; postMessage: Function } }).parentPort
 
 let recognizer: any = null
 let loading = false
@@ -18,31 +18,12 @@ function reply(msg: unknown): void {
   }
 }
 
-function initSherpa(): any {
-  // 让原生依赖能在打包后的 asar.unpacked / resources 布局里找到 DLL
-  const path = require('node:path') as typeof import('node:path')
-  const fs = require('node:fs') as typeof import('node:fs')
-  const candidates = [
-    path.join(process.resourcesPath || '', 'sherpa'),
-    path.join(__dirname, '..', '..', 'node_modules', 'sherpa-onnx-win-x64'),
-    path.join(__dirname, '..', '..', 'node_modules', '.pnpm')
-  ]
-  for (const dir of candidates) {
-    try {
-      if (dir && fs.existsSync(dir)) process.env.PATH = `${dir};${process.env.PATH || ''}`
-    } catch {
-      /* ignore */
-    }
-  }
-  return require('sherpa-onnx-node')
-}
-
 function loadModel(modelDir: string, numThreads: number): void {
   if (recognizer || loading) return
   loading = true
   try {
     const path = require('node:path') as typeof import('node:path')
-    const sherpa = initSherpa()
+    const sherpa = initSherpa(__dirname)
     const t0 = Date.now()
     recognizer = new sherpa.OfflineRecognizer({
       featConfig: { sampleRate: 16000, featureDim: 80 },

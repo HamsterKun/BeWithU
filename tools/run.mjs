@@ -47,6 +47,7 @@ const UNITS = [
   'mcp-http.test.mjs',
   'mcp-secrets.test.mjs',
   'player-test.mjs',
+  'realtime-session.test.mjs',
   'retry-policy.test.mjs',
   'secure-json.test.mjs',
   'service-lifecycle.test.mjs',

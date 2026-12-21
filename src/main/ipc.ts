@@ -6,6 +6,8 @@ import type { SecretPath, Settings, SettingsPatch, TestResult } from '../shared/
 import { historyStore } from './store/history'
 import { settingsStore } from './store/settings'
 import { conversation } from './services/pipeline'
+import { realtimeController } from './realtime'
+import { registerRealtimeIpc } from './realtime/ipc'
 import { synthesize } from './services/tts'
 import { installDshBridge, listDshSessions } from './services/dsh'
 import { testLlm } from './services/llm'
@@ -121,7 +123,11 @@ const channelRoles = new Map<string, WindowRole[]>([
   [IPC.settingsOpen, ['ball', 'bubble', 'menu', 'settings']],
   [IPC.visionGrabResult, ['ball']], [IPC.ballResetPosition, ['settings']],
   [IPC.voicePcm, ['ball']], [IPC.voiceError, ['ball']], [IPC.audioDrained, ['ball']],
-  [IPC.contextClear, ['bubble']], [IPC.agentApprove, ['bubble']]
+  [IPC.contextClear, ['bubble']], [IPC.agentApprove, ['bubble']],
+  [IPC.realtimeGetState, ['bubble', 'settings']],
+  [IPC.realtimeToggle, ['bubble', 'settings']],
+  [IPC.realtimePcm, ['ball']],
+  [IPC.realtimeError, ['ball']]
 ])
 
 function allowedRoles(channel: string): WindowRole[] {
@@ -172,6 +178,10 @@ function endBallDrag(persist = true): void {
 }
 
 function closeConversationBubble(): void {
+  if (realtimeController.active) {
+    realtimeController.cancelUtterance()
+    realtimeController.resumeAfterPreview()
+  }
   conversation.stopEverything()
   hideBubble()
 }
@@ -233,6 +243,7 @@ async function synthToBall(tts: Settings['tts'], text: string): Promise<TestResu
   previewAbort?.abort()
   // 顺手结束正在进行的语音播报，避免两路声音叠在一起
   conversation.interrupt()
+  realtimeController.pauseForPreview()
 
   const controller = new AbortController()
   previewAbort = controller
@@ -240,6 +251,7 @@ async function synthToBall(tts: Settings['tts'], text: string): Promise<TestResu
   const seq = previewSeq++
   let bytes = 0
   let firstAt = 0
+  let playbackStarted = false
   const timer = setTimeout(() => controller.abort(), 30000)
 
   // 立刻停掉渲染端正在播放的音频
@@ -261,13 +273,17 @@ async function synthToBall(tts: Settings['tts'], text: string): Promise<TestResu
     if (!bytes) {
       return { ok: false, message: '没有收到声音，请检查音色与音色版本' }
     }
+    playbackStarted = Boolean(getBallWindow())
     log('tts: 试听完成', `首包 ${firstAt}ms / 共 ${Date.now() - t0}ms`)
     return { ok: true, message: '试听成功' }
   } catch (e) {
     return { ok: false, message: controller.signal.aborted ? '已打断' : (e as Error).message }
   } finally {
     clearTimeout(timer)
-    if (previewAbort === controller) previewAbort = null
+    if (previewAbort === controller) {
+      previewAbort = null
+      if (!playbackStarted) realtimeController.resumeAfterPreview()
+    }
   }
 }
 
@@ -301,10 +317,17 @@ export function registerIpc(getQuit: () => void): void {
       void refreshModelInfo(saved.llm, true)
     }
     broadcastSettings(next)
+    realtimeController.onSettingsChanged({
+      silenceChanged: before.realtime.silenceMs !== saved.realtime.silenceMs,
+      silenceMs: saved.realtime.silenceMs,
+      micChanged: before.ui.micDeviceId !== saved.ui.micDeviceId,
+      asrModeChanged: before.asr.mode !== saved.asr.mode
+    })
     return next
   })
 
   handle(IPC.settingsReset, () => {
+    realtimeController.disable(false)
     if (settingsStore.get().dsh.enabled) conversation.switchDshRoute()
     const oldServers = settingsStore.get().mcp.servers
     const next = settingsStore.reset()
@@ -508,6 +531,7 @@ export function registerIpc(getQuit: () => void): void {
       { id: 'skin', label: '换皮肤' },
       { id: 'size-plus', label: '悬浮球放大' },
       { id: 'size-minus', label: '悬浮球缩小' },
+      { id: 'realtime', label: '实时语音', checked: s.realtime.enabled },
       { id: 'mute', label: s.ui.muted ? '取消静音' : '静音', checked: s.ui.muted },
       { id: 'sep1', label: '', separator: true },
       { id: 'hide-ball', label: '隐藏悬浮球' },
@@ -528,6 +552,9 @@ export function registerIpc(getQuit: () => void): void {
         break
       case 'skin':
         openSettingsWindow('ball')
+        break
+      case 'realtime':
+        void realtimeController.toggle()
         break
       case 'mute':
         broadcastSettings(settingsStore.update({ ui: { muted: !s.ui.muted } }))
@@ -603,7 +630,10 @@ export function registerIpc(getQuit: () => void): void {
     }
   })
   on(IPC.voiceError, (_e, message: string) => conversation.onVoiceError(message))
-  on(IPC.audioDrained, () => conversation.onAudioDrained())
+  on(IPC.audioDrained, () => {
+    realtimeController.resumeAfterPreview()
+    conversation.onAudioDrained()
+  })
 
   /* ------------------------------------------------------------- misc ---- */
 
@@ -893,4 +923,12 @@ export function registerIpc(getQuit: () => void): void {
     })
     log('agent: 测试通道已开启')
   }
+
+  conversation.onPhaseChange = (phase) => realtimeController.onConversationPhase(phase)
+  conversation.isRealtimeActive = () => realtimeController.active
+  conversation.onRealtimeCancelUtterance = () => {
+    realtimeController.resumeAfterPreview()
+    realtimeController.cancelUtterance()
+  }
+  registerRealtimeIpc(handle, on)
 }

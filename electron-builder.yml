@@ -25,6 +25,8 @@ extraResources:
     to: tray.png
   - from: resources/dsh-bridge.mjs
     to: dsh-bridge.mjs
+  - from: resources/silero_vad.onnx
+    to: silero_vad.onnx
 
 npmRebuild: false
 

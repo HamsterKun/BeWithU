@@ -32,6 +32,7 @@ export function createTray(onQuit: () => void): Tray {
         { id: 'show-ball', label: '显示悬浮球' },
         { id: 'sep0', label: '', separator: true },
         { id: 'settings', label: '设置…' },
+        { id: 'realtime', label: '实时语音', checked: s.realtime.enabled },
         { id: 'mute', label: s.ui.muted ? '取消静音' : '静音', checked: s.ui.muted },
         { id: 'hide-all', label: '隐藏全部窗口' },
         { id: 'clear-context', label: '清空对话上下文' },

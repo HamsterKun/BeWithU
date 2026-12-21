@@ -110,6 +110,15 @@ export interface VoiceSettings {
   bargeIn: boolean
 }
 
+export type RealtimeState = 'off' | 'standby' | 'user_speaking' | 'responding' | 'ai_speaking' | 'tail_guard'
+
+export interface RealtimeSettings {
+  /** 是否开启全双工实时语音（默认 false） */
+  enabled: boolean
+  /** 停顿判停时长 ms：500（快） / 700（标准） / 1000（慢） */
+  silenceMs: number
+}
+
 export interface BallSettings {
   /** "builtin:dafiyu" 之类的内置皮肤 id，或 data:image/... 自定义图片 */
   image: string
@@ -286,6 +295,7 @@ export interface Settings {
   tts: TtsSettings
   asr: AsrSettings
   voice: VoiceSettings
+  realtime: RealtimeSettings
   ball: BallSettings
   bubble: BubbleSettings
   ui: UiSettings

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AsrModelProgress } from '@shared/types'
+import type { AsrModelProgress, RealtimeState } from '@shared/types'
 import { Btn, Field, Range, SecretInput, Section, Segmented, Select, TestRow, TextInput, Toggle } from '../ui'
 import { VoicePicker } from '../VoicePicker'
 import type { PaneProps } from './types'
@@ -56,6 +56,7 @@ export default function VoicePane({ s, patch }: PaneProps): React.ReactElement {
   const [micBusy, setMicBusy] = useState(false)
   const [model, setModel] = useState<AsrModelProgress | null>(null)
   const [modelBusy, setModelBusy] = useState(false)
+  const [rtState, setRtState] = useState<RealtimeState>('off')
 
   const refreshMics = async (): Promise<void> => {
     setMicBusy(true)
@@ -78,7 +79,13 @@ export default function VoicePane({ s, patch }: PaneProps): React.ReactElement {
   useEffect(() => {
     void refreshMics()
     void window.bwu.settings.asrModelStatus().then(setModel)
-    return window.bwu.settings.onAsrModelProgress(setModel)
+    void window.bwu.realtime.getState().then(setRtState)
+    const offModel = window.bwu.settings.onAsrModelProgress(setModel)
+    const offRt = window.bwu.realtime.onState(setRtState)
+    return () => {
+      offModel()
+      offRt()
+    }
   }, [])
 
   const downloadModel = async (): Promise<void> => {
@@ -398,6 +405,23 @@ export default function VoicePane({ s, patch }: PaneProps): React.ReactElement {
             </div>
           </>
         )}
+      </Section>
+
+      <Section title="实时语音（全双工）" desc="开启后无需按快捷键，直接开口对话或随时打断">
+        <Field label="开启实时语音">
+          <Toggle checked={rtState !== 'off'} onChange={(v) => void window.bwu.realtime.toggle(v)} />
+        </Field>
+        <Field label="停顿等待" hint="说完停顿多久视为一句话结束">
+          <Segmented
+            value={String(s.realtime.silenceMs)}
+            options={[
+              { value: '500', label: '500ms（快）' },
+              { value: '700', label: '700ms（标准）' },
+              { value: '1000', label: '1000ms（慢）' }
+            ]}
+            onChange={(v) => patch({ realtime: { silenceMs: Number(v) } }, true)}
+          />
+        </Field>
       </Section>
 
       <Section title="麦克风" desc="建议选择你正在使用的那只麦克风">

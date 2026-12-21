@@ -257,6 +257,11 @@ class SettingsStore {
       trustedTools: Array.isArray(agent.trustedTools) ? agent.trustedTools.map(String).slice(0, 100) : [],
       skillsEnabled: agent.skillsEnabled !== false
     }
+    const rt = s.realtime ?? DEFAULT_SETTINGS.realtime
+    s.realtime = {
+      enabled: Boolean(rt.enabled),
+      silenceMs: clamp(Number(rt.silenceMs) || 700, 400, 1500, 700)
+    }
     return s
   }
 
