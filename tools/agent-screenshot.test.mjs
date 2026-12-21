@@ -57,7 +57,7 @@ const { registerInputTools } = await import('../src/main/agent/tools/input.ts')
 const { getTool, registerTool } = await import('../src/main/agent/registry.ts')
 const { registerDelayTool } = await import('../src/main/agent/tools/delay.ts')
 const { runAgentTask } = await import('../src/main/agent/runner.ts')
-const { captureScreen } = await import('../src/main/services/vision.ts')
+const { captureScreen, matchScreenSource } = await import('../src/main/services/vision.ts')
 const { DEFAULT_SETTINGS } = await import('../src/shared/defaults.ts')
 
 registerScreenTools()
@@ -230,5 +230,57 @@ test('Windows Graphics Capture fallback registers its own usable captureId', asy
     assert.equal(fixture.clicks[0].point.x, -960)
   } finally {
     fixture.wgc = null
+  }
+})
+
+test('matchScreenSource falls back cleanly when desktopCapturer display_id is empty or mismatched', () => {
+  const displays = [{ id: 10 }, { id: 20 }]
+  const exactSources = [{ display_id: '20', name: 'B' }, { display_id: '10', name: 'A' }]
+  assert.equal(matchScreenSource(exactSources, '10', displays)?.name, 'A')
+
+  const singleMissing = [{ display_id: '', name: 'Only Screen' }]
+  assert.equal(matchScreenSource(singleMissing, '42', [{ id: 42 }])?.name, 'Only Screen')
+  assert.equal(matchScreenSource(singleMissing, '10', displays), undefined)
+
+  const multiMissing = [{ display_id: '', name: 'Screen 1' }, { display_id: '', name: 'Screen 2' }]
+  assert.equal(matchScreenSource(multiMissing, '20', displays)?.name, 'Screen 2')
+  assert.equal(matchScreenSource(multiMissing, '999', displays), undefined)
+
+  const mismatchedCount = [{ display_id: '', name: 'Screen 1' }, { display_id: '', name: 'Screen 2' }]
+  assert.equal(matchScreenSource(mismatchedCount, '10', [{ id: 10 }, { id: 20 }, { id: 30 }]), undefined)
+
+  const ownedByOtherDisplay = [{ display_id: '20', name: 'Screen 2' }, { display_id: '30', name: 'Other' }]
+  assert.equal(matchScreenSource(ownedByOtherDisplay, '10', displays), undefined)
+})
+
+test('captureScreen succeeds via thumbnail when single screen source has empty or mismatched display_id', async () => {
+  const originalSources = fixture.captureSources
+  fixture.clicks.length = 0
+  try {
+    for (const badDisplayId of ['', '9999']) {
+      fixture.captureSources = () => [{
+        display_id: badDisplayId,
+        name: 'Entire screen',
+        thumbnail: {
+          isEmpty: () => false,
+          resize: () => ({ getSize: () => ({ width: 2, height: 2 }), toBitmap: () => Buffer.alloc(16, 255) }),
+          getSize: () => ({ width: 1600, height: 900 }),
+          toJPEG: () => Buffer.from(newest.split(',')[1], 'base64')
+        }
+      }]
+      const captured = await captureScreen()
+      assert.ok(captured.ok)
+      assert.equal(captured.shot.via, 'thumbnail')
+      assert.equal(captured.shot.displayId, '42')
+      assert.equal(captured.shot.displayLabel, 'Entire screen')
+
+      const clicked = await fixture.call('input.click', {
+        x: 800, y: 450, captureId: captured.shot.captureId
+      }, { signal: new AbortController().signal })
+      assert.equal(clicked.ok, true)
+    }
+    assert.equal(fixture.clicks.length, 2)
+  } finally {
+    fixture.captureSources = originalSources
   }
 })
