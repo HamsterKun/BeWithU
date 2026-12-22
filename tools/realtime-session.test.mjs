@@ -24,12 +24,14 @@ function createHarness(opts = {}) {
   const responded = []
   const approvals = []
   const fatalErrors = []
+  const utteranceErrors = []
   const asrSessions = []
 
   const ctrl = {
     phase: opts.phase ?? 'idle',
     approvalPending: opts.approvalPending ?? false,
     finishText: opts.finishText ?? '你好',
+    dropped: 0,
     vadResets: 0,
     interrupts: 0
   }
@@ -74,11 +76,20 @@ function createHarness(opts = {}) {
       approvals.push(text)
       return true
     },
+    onUtteranceDropped: () => {
+      ctrl.dropped++
+    },
+    onUtteranceError: (message) => utteranceErrors.push(message),
     onFatalError: (message) => fatalErrors.push(message)
   })
 
-  return { session, ctrl, states, vadModes, partials, listening, responded, approvals, fatalErrors, asrSessions }
+  return { session, ctrl, states, vadModes, partials, listening, responded, approvals, fatalErrors, utteranceErrors, asrSessions }
 }
+
+const frames = (h, from, to) => {
+  for (let i = from; i <= to; i++) h.session.pushPcm(frame(i))
+}
+const sentIds = (asr) => asr.sent.map((b) => b[0])
 
 test('normal turn flushes 10-frame pre-roll and guards 200ms tail before standby', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -335,4 +346,126 @@ test('setPaused(false) returns to standby when conversation became idle while pa
   h.session.onSpeechEnd()
   await flush()
   assert.deepEqual(h.responded, ['试听后说话'])
+})
+
+test('speech resumed while the previous segment is still finalising is joined into one utterance', async () => {
+  const finishes = []
+  const h = createHarness({ onFinish: () => new Promise((resolve) => finishes.push(resolve)) })
+  h.session.start()
+  h.session.onSpeechStart()
+  await flush()
+  h.session.onSpeechEnd()
+
+  frames(h, 1, 12)
+  h.session.onSpeechStart()
+  frames(h, 13, 15)
+  finishes[0]('帮我打开浏览器，')
+  await flush()
+  assert.deepEqual(h.responded, [], '用户还在说，不能先回答前半句')
+  assert.equal(h.session.currentState, 'user_speaking')
+  assert.deepEqual(h.listening, [true, false, true])
+
+  frames(h, 16, 16)
+  h.asrSessions[1].emitPartial('再查')
+  h.session.onSpeechEnd()
+  finishes[1]('再查一下天气')
+  await flush()
+  assert.deepEqual(sentIds(h.asrSessions[1]), [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+  assert.deepEqual(h.partials, ['帮我打开浏览器，', '帮我打开浏览器，再查'])
+  assert.deepEqual(h.responded, ['帮我打开浏览器，再查一下天气'])
+})
+
+test('a resumed segment that already ended, or that fails, still delivers what was heard', async () => {
+  for (const second of [() => Promise.resolve('world'), () => Promise.reject(new Error('blip'))]) {
+    let resolveFirst
+    let n = 0
+    const h = createHarness({
+      onFinish: () => (n++ ? second() : new Promise((resolve) => { resolveFirst = resolve }))
+    })
+    h.session.start()
+    h.session.onSpeechStart()
+    await flush()
+    h.session.onSpeechEnd()
+    h.session.onSpeechStart()
+    frames(h, 1, 2)
+    h.session.onSpeechEnd()
+    resolveFirst('hello')
+    await flush()
+    await flush()
+    assert.deepEqual(sentIds(h.asrSessions[1]), [1, 2])
+    assert.deepEqual(h.responded, [h.utteranceErrors.length ? 'hello' : 'hello world'])
+    assert.equal(h.session.currentState, 'responding')
+  }
+})
+
+test('isolated ASR failures keep the session alive; only consecutive ones are fatal', async () => {
+  let fail = true
+  const h = createHarness({ onFinish: () => (fail ? Promise.reject(new Error('网络抖动')) : Promise.resolve('在吗')) })
+  const say = async () => {
+    h.session.onSpeechStart()
+    await flush()
+    h.session.onSpeechEnd()
+    await flush()
+  }
+  h.session.start()
+  await say()
+  await say()
+  assert.equal(h.session.currentState, 'standby')
+  assert.equal(h.ctrl.dropped, 2)
+  assert.equal(h.utteranceErrors.length, 2)
+
+  fail = false
+  await say()
+  h.session.onConversationPhase('idle')
+  assert.deepEqual(h.responded, ['在吗'])
+
+  fail = true
+  await say()
+  await say()
+  assert.deepEqual(h.fatalErrors, [], '成功一次后重新计数')
+  await say()
+  assert.deepEqual(h.fatalErrors, ['网络抖动'])
+})
+
+test('a failed connection waits for the end of speech instead of reconnecting mid-sentence', async () => {
+  let attempts = 0
+  const h = createHarness({
+    createAsr: () => {
+      attempts++
+      return Promise.reject(new Error('离线'))
+    }
+  })
+  h.session.start()
+  h.session.onSpeechStart()
+  await flush()
+  assert.equal(h.session.currentState, 'user_speaking')
+  h.session.onSpeechStart()
+  assert.equal(attempts, 1)
+  h.session.onSpeechEnd()
+  assert.equal(h.session.currentState, 'standby')
+  assert.equal(h.ctrl.dropped, 1)
+  assert.deepEqual(h.fatalErrors, [])
+})
+
+test('noise with no transcript is reported as dropped so the bubble can hide', async () => {
+  const h = createHarness({ finishText: '  ' })
+  h.session.start()
+  h.session.onSpeechStart()
+  await flush()
+  h.session.onSpeechEnd()
+  await flush()
+  assert.equal(h.ctrl.dropped, 1)
+  assert.deepEqual(h.responded, [])
+  assert.equal(h.session.currentState, 'standby')
+})
+
+test('cancelling an approval reply returns to responding while the agent is still acting', async () => {
+  const h = createHarness({ phase: 'acting', approvalPending: true })
+  h.session.start()
+  h.session.onConversationPhase('acting')
+  h.session.onBargeIn()
+  await flush()
+  h.session.cancelUtterance()
+  assert.equal(h.session.currentState, 'responding')
+  assert.deepEqual(h.vadModes.at(-1), { mode: 'barge_in', fromBargeIn: undefined })
 })

@@ -68,6 +68,17 @@ export default function Ball(): React.ReactElement {
     })
 
     let rtMicGen = 0
+    const stopRtMic = (): void => {
+      rtMicGen++
+      setRecording(false)
+      void recorder.stop()
+      void player.setAecSink(null)
+    }
+    const failRtMic = (message: string): void => {
+      stopRtMic()
+      window.bwu.ball.reportRealtimeError(message)
+    }
+    aecSink.onLost = () => failRtMic('回声消除连接中断，请重新开启')
 
     const offRtState = window.bwu.ball.onRealtimeState((st) => {
       rtStateRef.current = st
@@ -84,23 +95,17 @@ export default function Ball(): React.ReactElement {
           await recorder.start(
             settingsRef.current?.ui.micDeviceId ?? '',
             (buf) => window.bwu.ball.sendRealtimePcm(buf),
-            512
+            512,
+            () => failRtMic('麦克风已断开，请检查设备后重新开启')
           )
         } catch (e: unknown) {
           if (gen !== rtMicGen || e instanceof RecorderCancelled) return
-          setRecording(false)
-          void player.setAecSink(null)
-          window.bwu.ball.reportRealtimeError(e instanceof Error ? e.message : String(e))
+          failRtMic(`麦克风打不开（${e instanceof Error ? e.message : String(e)}）`)
         }
       })()
     })
 
-    const offRtStop = window.bwu.ball.onRealtimeMicStop(() => {
-      rtMicGen++
-      setRecording(false)
-      void recorder.stop()
-      void player.setAecSink(null)
-    })
+    const offRtStop = window.bwu.ball.onRealtimeMicStop(stopRtMic)
 
     player.onDrained = () => window.bwu.ball.audioDrained()
 
@@ -122,8 +127,8 @@ export default function Ball(): React.ReactElement {
       offAudio()
       offAudioEnd()
       offAudioStop()
-      void recorder.stop()
-      void player.setAecSink(null)
+      aecSink.onLost = null
+      stopRtMic()
     }
   }, [])
 

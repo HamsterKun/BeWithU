@@ -34,7 +34,13 @@ class RealtimeController {
       respondFromRealtime: (text) => conversation.respondFromRealtime(text),
       isApprovalPending: () => isApprovalPending(),
       resolveApprovalText: (text) => conversation.resolveApprovalText(text),
-      onFatalError: (msg) => this.failAndDisable(msg)
+      onUtteranceDropped: () => conversation.onRealtimeUtteranceDropped(),
+      onUtteranceError: (msg) => {
+        log('realtime: 本句识别失败', msg)
+        showBubble()
+        sendBubble({ type: 'notice', notice: { kind: 'error', text: `${msg}（这句没听到，请再说一次）` } })
+      },
+      onFatalError: (msg) => this.failAndDisable(msg, 'open-voice')
     })
   }
 
@@ -127,7 +133,7 @@ class RealtimeController {
   }
 
   onMicError(message: string): void {
-    this.failAndDisable(`实时语音麦克风不可用：${message}`, 'open-voice')
+    this.failAndDisable(`实时语音已关闭：${message}`, 'open-voice')
   }
 
   onConversationPhase(phase: Phase): void {

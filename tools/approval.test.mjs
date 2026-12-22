@@ -9,7 +9,7 @@ registerHooks({ resolve(specifier, context, next) {
   }
   return next(specifier, context)
 } })
-const { requestApproval, cancelApprovalsForTurn, pendingApproval, resolveApproval, resolvePendingByText, interpretApprovalReply } = await import('../src/main/agent/approval.ts')
+const { answerPendingByOpenMic, requestApproval, cancelApprovalsForTurn, pendingApproval, resolveApproval, resolvePendingByText, interpretApprovalReply } = await import('../src/main/agent/approval.ts')
 const req = { toolId: 'fixture', title: 'Fixture', detail: 'Test only' }
 
 test('approval accepts a whole affirmative, not a question or qualified reply', () => {
@@ -26,6 +26,17 @@ test('aborting dismisses approval and invalidates a late button click', async ()
   controller.abort()
   assert.equal(await result, false)
   assert.equal(resolveApproval(id, true), false)
+  assert.equal(pendingApproval(), null)
+})
+
+test('open mic can deny but never approve a pending request', async () => {
+  const result = requestApproval(req, 7, new AbortController().signal)
+  for (const word of ['好', '行', '可以。', '同意']) assert.equal(answerPendingByOpenMic(word, 7), 'needs-click')
+  assert.equal(answerPendingByOpenMic('今天天气不错', 7), null)
+  assert.equal(answerPendingByOpenMic('拒绝', 8), null)
+  assert.ok(pendingApproval(), '说"同意"后请求仍在等待按钮')
+  assert.equal(answerPendingByOpenMic('拒绝', 7), 'denied')
+  assert.equal(await result, false)
   assert.equal(pendingApproval(), null)
 })
 

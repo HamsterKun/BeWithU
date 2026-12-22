@@ -28,7 +28,7 @@ import { LocalAsrSession } from './local-asr'
 import { modelReady } from './local-asr'
 import { runAgentTask } from '../agent/runner'
 import { runDsh } from './dsh'
-import { cancelApprovalsForTurn, pendingApproval, requestApproval, resolvePendingByText } from '../agent/approval'
+import { answerPendingByOpenMic, cancelApprovalsForTurn, pendingApproval, requestApproval, resolvePendingByText } from '../agent/approval'
 
 /** 云端 / 本地识别共用的会话接口 */
 type AsrSession = {
@@ -470,14 +470,26 @@ class Conversation {
   }
 
   resolveApprovalText(text: string): boolean {
-    if (resolvePendingByText(text, this.turnId) === null) return false
+    const answer = answerPendingByOpenMic(text, this.turnId)
+    if (answer === null) return false
     sendBubble({ type: 'user', text, final: true })
+    if (answer === 'needs-click') {
+      showBubble()
+      this.notify('info', '实时语音下需要点「允许」按钮才会执行')
+    }
     return true
+  }
+
+  /** 这句话没识别出内容（多半是噪音）：气泡是为它弹出来的，按平时的节奏收回去 */
+  onRealtimeUtteranceDropped(): void {
+    if (this.phase === 'idle') this.scheduleHide()
   }
 
   async respondFromRealtime(text: string): Promise<void> {
     this.clearHideTimer()
     showBubble()
+    // respond() 会把"同意"当作放行，常开麦克风不能走那条路
+    if (this.resolveApprovalText(text)) return
     await this.respond(text)
   }
 

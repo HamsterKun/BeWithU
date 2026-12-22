@@ -4,6 +4,8 @@ export class AecSink {
   private pc2: RTCPeerConnection | null = null
   private audioEl: HTMLAudioElement | null = null
   private generation = 0
+  /** 本地回环断开（例如网卡切换）：声音走在这条链路上，断了就等于 AI 静音 */
+  onLost: (() => void) | null = null
 
   async attach(ctx: AudioContext, source: AudioNode): Promise<void> {
     this.detach(source)
@@ -74,6 +76,13 @@ export class AecSink {
       this.pc1 = pc1
       this.pc2 = pc2
       this.audioEl = audioEl
+
+      const checkLost = (): void => {
+        if (gen !== this.generation) return
+        if (pc1.connectionState === 'failed' || pc1.connectionState === 'disconnected') this.onLost?.()
+      }
+      pc1.onconnectionstatechange = checkLost
+      checkLost()
     } catch (e) {
       cleanupLocal()
       throw e

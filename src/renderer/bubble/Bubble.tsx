@@ -294,7 +294,9 @@ export default function Bubble(): React.ReactElement {
                 >
                   拒绝
                 </button>
-                <span className="approve__hint">也可以直接说“同意”</span>
+                <span className="approve__hint">
+                  {rtState !== 'off' ? '实时语音下请点按钮允许，说“拒绝”可取消' : '也可以直接说“同意”'}
+                </span>
               </div>
             </div>
           ) : null}

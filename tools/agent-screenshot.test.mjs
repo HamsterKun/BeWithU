@@ -243,14 +243,22 @@ test('matchScreenSource falls back cleanly when desktopCapturer display_id is em
   assert.equal(matchScreenSource(singleMissing, '10', displays), undefined)
 
   const multiMissing = [{ display_id: '', name: 'Screen 1' }, { display_id: '', name: 'Screen 2' }]
-  assert.equal(matchScreenSource(multiMissing, '20', displays)?.name, 'Screen 2')
+  assert.equal(matchScreenSource(multiMissing, '20', displays), undefined, '多屏都认不出时不能按顺序猜')
+  assert.equal(matchScreenSource(multiMissing, '10', displays), undefined)
   assert.equal(matchScreenSource(multiMissing, '999', displays), undefined)
 
   const mismatchedCount = [{ display_id: '', name: 'Screen 1' }, { display_id: '', name: 'Screen 2' }]
   assert.equal(matchScreenSource(mismatchedCount, '10', [{ id: 10 }, { id: 20 }, { id: 30 }]), undefined)
 
+  const oneMissing = [{ display_id: '20', name: 'Screen 2' }, { display_id: '', name: 'Screen 1' }]
+  assert.equal(matchScreenSource(oneMissing, '10', displays)?.name, 'Screen 1', '排除法与顺序无关')
+  assert.equal(matchScreenSource([...oneMissing].reverse(), '10', displays)?.name, 'Screen 1')
+
+  const duplicated = [{ display_id: '20', name: 'Screen 2' }, { display_id: '20', name: 'Screen 2 again' }]
+  assert.equal(matchScreenSource(duplicated, '10', displays), undefined)
+
   const ownedByOtherDisplay = [{ display_id: '20', name: 'Screen 2' }, { display_id: '30', name: 'Other' }]
-  assert.equal(matchScreenSource(ownedByOtherDisplay, '10', displays), undefined)
+  assert.equal(matchScreenSource(ownedByOtherDisplay, '10', displays)?.name, 'Other')
 })
 
 test('captureScreen succeeds via thumbnail when single screen source has empty or mismatched display_id', async () => {

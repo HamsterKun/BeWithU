@@ -99,6 +99,20 @@ export function interpretApprovalReply(text: string): boolean | null {
   return null
 }
 
+/**
+ * 麦克风常开（实时语音）时的答复：旁人或视频里的一句"好"不能放行高风险操作，
+ * 所以语音只能拒绝，允许必须点气泡按钮。返回 null 表示不是在回答确认请求。
+ */
+export function answerPendingByOpenMic(text: string, turnId: number): 'denied' | 'needs-click' | null {
+  const p = [...pending.values()].find((item) => item.turnId === turnId)
+  if (!p) return null
+  const verdict = interpretApprovalReply(text)
+  if (verdict === null) return null
+  if (verdict) return 'needs-click'
+  resolveApproval(p.id, false)
+  return 'denied'
+}
+
 export function resolvePendingByText(text: string, turnId: number): boolean | null {
   const p = [...pending.values()].find((item) => item.turnId === turnId)
   if (!p) return null
