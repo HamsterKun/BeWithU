@@ -766,12 +766,20 @@ export function broadcastPhase(phase: Phase): void {
   sendBubble({ type: 'phase', phase })
 }
 
+let onHideBall: (() => void) | null = null
+
+export function setOnHideBall(cb: () => void): void {
+  onHideBall = cb
+}
+
 export function hideAllWindows(): void {
+  onHideBall?.()
   hideBubble()
   getBallWindow()?.hide()
 }
 
 export function hideBallWindow(): void {
+  onHideBall?.()
   hideBubble()
   getBallWindow()?.hide()
 }

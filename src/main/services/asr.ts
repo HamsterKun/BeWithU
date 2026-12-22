@@ -127,7 +127,12 @@ export class VolcAsr {
   /** 已发送的音频字节数，用于按秒记用量 */
   private audioBytes = 0
 
-  private constructor(ws: WebSocket, cfg: AsrSettings, onPartial?: (t: string) => void) {
+  private constructor(
+    ws: WebSocket,
+    cfg: AsrSettings,
+    onPartial?: (t: string) => void,
+    opts?: { endWindowSize?: number }
+  ) {
     this.ws = ws
     this.onPartial = onPartial
     this.finalPromise = new Promise((resolve) => {
@@ -156,7 +161,7 @@ export class VolcAsr {
               enable_itn: true,
               enable_punc: true,
               enable_ddc: true,
-              end_window_size: 800,
+              end_window_size: opts?.endWindowSize ?? 800,
               force_to_speech_time: 1000,
               show_utterances: false,
               result_type: 'full'
@@ -169,7 +174,11 @@ export class VolcAsr {
     )
   }
 
-  static async create(cfg: AsrSettings, onPartial?: (t: string) => void): Promise<VolcAsr> {
+  static async create(
+    cfg: AsrSettings,
+    onPartial?: (t: string) => void,
+    opts?: { endWindowSize?: number }
+  ): Promise<VolcAsr> {
     const resourceId = cfg.resourceId.trim() || 'volc.seedasr.sauc.duration'
     const headers: Record<string, string> = {
       'X-Api-Resource-Id': resourceId,
@@ -208,7 +217,7 @@ export class VolcAsr {
       })
     })
     log('asr: connected')
-    return new VolcAsr(ws, cfg, onPartial)
+    return new VolcAsr(ws, cfg, onPartial, opts)
   }
 
   private handleMessage(data: Buffer): void {

@@ -12,6 +12,7 @@ export default defineConfig({
         input: {
           index: r('src/main/index.ts'),
           'asr-worker': r('src/main/asr-worker.ts'),
+          'realtime-vad-worker': r('src/main/realtime/vad-worker.ts'),
           'input-worker': r('src/main/input-worker.ts'),
           'input-state-worker': r('src/main/input-state-worker.ts'),
           'tool-worker': r('src/main/tool-worker.ts')

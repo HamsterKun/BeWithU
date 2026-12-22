@@ -143,6 +143,37 @@ body {
   animation-duration: 2.2s;
 }
 
+/* 全双工实时语音待命态：柔和的青绿色慢速呼吸光环 */
+.stage[data-realtime='standby'] .ring {
+  opacity: 0.85;
+  animation: realtimeStandby 3.2s ease-in-out infinite;
+}
+
+.stage[data-realtime='standby'] .ring::before {
+  animation-duration: 6.5s;
+  background: conic-gradient(
+    from 0deg,
+    rgba(52, 211, 153, 0) 0deg,
+    rgba(52, 211, 153, 0.85) 75deg,
+    rgba(103, 232, 249, 0.9) 155deg,
+    rgba(52, 211, 153, 0.35) 225deg,
+    rgba(52, 211, 153, 0) 300deg,
+    rgba(52, 211, 153, 0) 360deg
+  );
+}
+
+@keyframes realtimeStandby {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.045);
+    opacity: 0.92;
+  }
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

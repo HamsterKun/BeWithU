@@ -8,11 +8,13 @@ import {
   preloadBubble,
   preloadMenu,
   sendBubble,
+  setOnHideBall,
   showBallWindow,
   showBubble,
   updateHitTests
 } from './windows'
 import { registerIpc } from './ipc'
+import { realtimeController } from './realtime'
 import { applyCustomDataDir } from './data-dir'
 import { modelReady, warmupLocalAsr } from './services/local-asr'
 import { startHotkey, stopHotkey } from './input/hotkey'
@@ -55,6 +57,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     try {
+      realtimeController.dispose()
       conversation.stopEverything()
       stopHotkey()
     } catch (e) {
@@ -65,6 +68,10 @@ if (!app.requestSingleInstanceLock()) {
 
 async function boot(): Promise<void> {
   const settings = settingsStore.get()
+  if (settings.realtime.enabled) settingsStore.update({ realtime: { enabled: false } })
+  setOnHideBall(() => {
+    if (realtimeController.active) realtimeController.disable()
+  })
   historyStore.load()
 
   Menu.setApplicationMenu(null)

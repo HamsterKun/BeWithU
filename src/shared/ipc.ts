@@ -14,6 +14,7 @@ import type {
   UsageSummary,
   Phase,
   PublicSettings,
+  RealtimeState,
   ScreenCaptureInfo,
   DshConnectionInfo,
   SecretPath,
@@ -161,7 +162,18 @@ export const IPC = {
   logsOpenDir: 'logs:open-dir',
   appOpenRepo: 'app:open-repo',
   searchTest: 'search:test',
-  appPickDir: 'app:pick-dir'
+  appPickDir: 'app:pick-dir',
+
+  // realtime (全双工实时语音)
+  realtimeToggle: 'realtime:toggle',
+  realtimeGetState: 'realtime:get-state',
+  realtimeState: 'realtime:state',
+  realtimeMicStart: 'realtime:mic-start',
+  realtimeMicStop: 'realtime:mic-stop',
+  realtimePcm: 'realtime:pcm',
+  realtimeError: 'realtime:error',
+  realtimeTestPcm: 'agent:test-realtime-pcm',
+  realtimeTestState: 'agent:test-realtime-state'
 } as const
 
 export interface AgentProgress {
@@ -257,6 +269,11 @@ export interface BwuApi {
     /** 主进程让渲染进程用 WGC 抓一帧（普通抓屏黑屏时的兜底） */
     onGrab(cb: (request: GrabRequest) => void): () => void
     grabResult(result: GrabResult): void
+    onRealtimeMicStart(cb: () => void): () => void
+    onRealtimeMicStop(cb: () => void): () => void
+    onRealtimeState(cb: (state: RealtimeState) => void): () => void
+    sendRealtimePcm(buf: ArrayBuffer): void
+    reportRealtimeError(message: string): void
   }
   /** 悬浮球右键菜单（自绘窗口） */
   menu: {
@@ -343,6 +360,13 @@ export interface BwuApi {
       stopped: boolean
       tools: Array<{ toolId: string; ok: boolean; summary: string }>
     }>
+    realtimePcm(pcm: ArrayBuffer): Promise<void>
+    realtimeState(): Promise<RealtimeState>
+  }
+  realtime: {
+    getState(): Promise<RealtimeState>
+    toggle(enabled?: boolean): Promise<RealtimeState>
+    onState(cb: (state: RealtimeState) => void): () => void
   }
   bubble: {
     copyReply: (text: string) => Promise<boolean>

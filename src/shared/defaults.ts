@@ -118,6 +118,10 @@ export const DEFAULT_SETTINGS: Settings = {
     minHoldMs: 250,
     bargeIn: true
   },
+  realtime: {
+    enabled: false,
+    silenceMs: 700
+  },
   ball: {
     // 默认皮肤：大肥鱼
     image: 'builtin:dafiyu',

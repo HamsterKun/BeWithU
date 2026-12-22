@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Phase, PublicSettings } from '@shared/types'
+import type { Phase, PublicSettings, RealtimeState } from '@shared/types'
 import type { AgentProgress } from '@shared/ipc'
 import { resolveBallImage } from '@shared/art'
+import { AecSink } from '../realtime/aec-sink'
 import { Player } from './player'
 import { Recorder, RecorderCancelled } from './recorder'
 
 const player = new Player()
 const recorder = new Recorder()
+const aecSink = new AecSink()
 const badgeLabels = { thinking: '💬 思考中…', working: '💻 工作中…', waiting: '💤等待中' }
 
 export default function Ball(): React.ReactElement {
@@ -14,8 +16,10 @@ export default function Ball(): React.ReactElement {
   const [phase, setPhase] = useState<Phase>('idle')
   const [agent, setAgent] = useState<AgentProgress | null>(null)
   const [recording, setRecording] = useState(false)
+  const [rtState, setRtState] = useState<RealtimeState>('off')
   const stageRef = useRef<HTMLDivElement | null>(null)
   const phaseRef = useRef<Phase>('idle')
+  const rtStateRef = useRef<RealtimeState>('off')
   const settingsRef = useRef<PublicSettings | null>(null)
   const pointer = useRef({ x: 0, y: 0, t: 0, moved: false, down: false })
   const size = settings?.ball.size ?? 96
@@ -34,6 +38,7 @@ export default function Ball(): React.ReactElement {
     })
     const offSettings = window.bwu.ball.onSettings((s) => {
       setSettings(s)
+      settingsRef.current = s
       player.setVolume(s.tts.volume)
     })
 
@@ -62,6 +67,41 @@ export default function Ball(): React.ReactElement {
       void recorder.stop()
     })
 
+    let rtMicGen = 0
+
+    const offRtState = window.bwu.ball.onRealtimeState((st) => {
+      rtStateRef.current = st
+      setRtState(st)
+    })
+
+    const offRtStart = window.bwu.ball.onRealtimeMicStart(() => {
+      const gen = ++rtMicGen
+      setRecording(true)
+      void (async () => {
+        try {
+          await player.setAecSink(aecSink)
+          if (gen !== rtMicGen) return
+          await recorder.start(
+            settingsRef.current?.ui.micDeviceId ?? '',
+            (buf) => window.bwu.ball.sendRealtimePcm(buf),
+            512
+          )
+        } catch (e: unknown) {
+          if (gen !== rtMicGen || e instanceof RecorderCancelled) return
+          setRecording(false)
+          void player.setAecSink(null)
+          window.bwu.ball.reportRealtimeError(e instanceof Error ? e.message : String(e))
+        }
+      })()
+    })
+
+    const offRtStop = window.bwu.ball.onRealtimeMicStop(() => {
+      rtMicGen++
+      setRecording(false)
+      void recorder.stop()
+      void player.setAecSink(null)
+    })
+
     player.onDrained = () => window.bwu.ball.audioDrained()
 
     const offAudio = window.bwu.ball.onAudio((c) => {
@@ -73,13 +113,17 @@ export default function Ball(): React.ReactElement {
     return () => {
       offSettings()
       offPhase()
-    offAgent()
+      offAgent()
       offRecStart()
       offRecStop()
+      offRtState()
+      offRtStart()
+      offRtStop()
       offAudio()
       offAudioEnd()
       offAudioStop()
       void recorder.stop()
+      void player.setAecSink(null)
     }
   }, [])
 
@@ -133,7 +177,9 @@ export default function Ball(): React.ReactElement {
     let raf = 0
     const loop = (): void => {
       const level =
-        phaseRef.current === 'listening' || recording ? recorder.getLevel() : player.getLevel()
+        phaseRef.current === 'listening' || (recording && rtStateRef.current === 'off')
+          ? recorder.getLevel()
+          : player.getLevel()
       if (stageRef.current) {
         stageRef.current.style.setProperty('--level', level.toFixed(3))
       }
@@ -185,7 +231,8 @@ export default function Ball(): React.ReactElement {
     <div
       className="stage"
       ref={stageRef}
-      data-phase={agent ? 'acting' : phase === 'idle' && recording ? 'listening' : phase}
+      data-phase={agent ? 'acting' : phase === 'idle' && recording && rtState === 'off' ? 'listening' : phase}
+      data-realtime={rtState}
       style={{ ['--size' as string]: `${size}px`, ['--opacity' as string]: opacity }}
     >
       <div className="ring" />

@@ -5,6 +5,7 @@ import type {
   BallMenuItem,
   Phase,
   PublicSettings,
+  RealtimeState,
   SettingsPatch,
   TestResult
 } from '../shared/types'
@@ -73,7 +74,12 @@ const api = {
     sendPcm: (buf: ArrayBuffer) => ipcRenderer.send(IPC.voicePcm, buf),
     audioDrained: () => ipcRenderer.send(IPC.audioDrained),
     onGrab: (cb: (request: GrabRequest) => void) => on<GrabRequest>(IPC.visionGrab, cb),
-    grabResult: (result: unknown) => ipcRenderer.send(IPC.visionGrabResult, result)
+    grabResult: (result: unknown) => ipcRenderer.send(IPC.visionGrabResult, result),
+    onRealtimeMicStart: (cb: () => void) => on(IPC.realtimeMicStart, cb),
+    onRealtimeMicStop: (cb: () => void) => on(IPC.realtimeMicStop, cb),
+    onRealtimeState: (cb: (state: RealtimeState) => void) => on<RealtimeState>(IPC.realtimeState, cb),
+    sendRealtimePcm: (buf: ArrayBuffer) => ipcRenderer.send(IPC.realtimePcm, buf),
+    reportRealtimeError: (message: string) => ipcRenderer.send(IPC.realtimeError, message)
   },
   menu: {
     onItems: (cb: (items: BallMenuItem[]) => void) => on<BallMenuItem[]>(IPC.menuItems, cb),
@@ -146,7 +152,14 @@ const api = {
     importSkill: (dir: string) => ipcRenderer.invoke(IPC.agentTestImportSkill, dir),
     importToolZip: (path: string) => ipcRenderer.invoke(IPC.agentTestImportToolZip, path),
     importSkillZip: (path: string) => ipcRenderer.invoke(IPC.agentTestImportSkillZip, path),
-    mcpTools: () => ipcRenderer.invoke(IPC.agentTestMcp)
+    mcpTools: () => ipcRenderer.invoke(IPC.agentTestMcp),
+    realtimePcm: (pcm: ArrayBuffer) => ipcRenderer.invoke(IPC.realtimeTestPcm, pcm),
+    realtimeState: () => ipcRenderer.invoke(IPC.realtimeTestState)
+  },
+  realtime: {
+    getState: () => invoke<RealtimeState>(IPC.realtimeGetState),
+    toggle: (enabled?: boolean) => invoke<RealtimeState>(IPC.realtimeToggle, enabled),
+    onState: (cb: (state: RealtimeState) => void) => on<RealtimeState>(IPC.realtimeState, cb)
   },
   bubble: {
     onUpdate: (cb: (u: BubbleUpdate) => void) => on<BubbleUpdate>(IPC.bubbleUpdate, cb),
@@ -175,7 +188,7 @@ if (process.isMainFrame) {
   switch (role) {
     case 'settings': scoped = { ...normalApi, ball: { resetPosition: api.ball.resetPosition }, menu: undefined, bubble: undefined, agent: undefined }; break
     case 'ball': scoped = { settings: themeSettings, ball: api.ball }; break
-    case 'bubble': scoped = { settings: { ...themeSettings, open: api.settings.open }, bubble: api.bubble, agent: api.agent }; break
+    case 'bubble': scoped = { settings: { ...themeSettings, open: api.settings.open }, bubble: api.bubble, agent: api.agent, realtime: api.realtime }; break
     case 'menu': scoped = { settings: themeSettings, menu: api.menu }; break
   }
   if (scoped) contextBridge.exposeInMainWorld('bwu', testBridge ? { ...scoped, agentTest } : scoped)
