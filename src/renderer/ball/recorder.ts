@@ -71,7 +71,13 @@ export class Recorder {
     }
   }
 
-  async start(deviceId: string, onPcm: (buf: ArrayBuffer) => void, frameSamples = 1600): Promise<void> {
+  /** onLost：录音途中设备被拔掉或被系统收回（主动 stop 不会触发） */
+  async start(
+    deviceId: string,
+    onPcm: (buf: ArrayBuffer) => void,
+    frameSamples = 1600,
+    onLost?: () => void
+  ): Promise<void> {
     if (this.active) return
     const gen = ++this.generation
     const ensureLive = (): void => {
@@ -124,6 +130,11 @@ export class Recorder {
       this.analyser = analyser
       this.data = new Uint8Array(new ArrayBuffer(analyser.fftSize))
       this.active = true
+      for (const track of stream.getAudioTracks()) {
+        track.onended = () => {
+          if (gen === this.generation) onLost?.()
+        }
+      }
     } catch (e) {
       void this.release(stream, ctx, node, source, analyser)
       ensureLive()

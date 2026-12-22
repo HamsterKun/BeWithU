@@ -7,6 +7,8 @@ const PRE_ROLL_FRAMES = 10
 const IDLE_THRESHOLD = 0.55
 const BARGE_IN_THRESHOLD = 0.7
 const BARGE_IN_MIN_SPEECH_SEC = 0.25
+/** 超过这个时长 sherpa 会把判停压到 0.1s 强行断句；默认 20s 会截断长句，这里对齐按住说话的 60s 上限 */
+const MAX_SPEECH_SEC = 60
 
 type VadMode = 'idle' | 'barge_in'
 
@@ -29,13 +31,14 @@ function makeVad(threshold: number, minSilenceDuration: number, minSpeechDuratio
         threshold,
         minSilenceDuration,
         minSpeechDuration,
+        maxSpeechDuration: MAX_SPEECH_SEC,
         windowSize: 512
       },
       sampleRate: SAMPLE_RATE,
       debug: 0,
       numThreads: 1
     },
-    30
+    MAX_SPEECH_SEC + 10
   )
 }
 

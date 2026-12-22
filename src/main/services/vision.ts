@@ -53,7 +53,11 @@ function currentDisplay(): Electron.Display {
   return screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
 }
 
-/** 优先按 display_id 精确匹配；Windows/Electron 下 display_id 缺失或错位时，单屏取唯一源，多屏在数量一致且候选源未归属其他已知屏时按索引回退 */
+/**
+ * 优先按 display_id 精确匹配；Windows/Electron 下 display_id 可能缺失或错位。
+ * 此时只在答案唯一时兜底：其余显示器都已精确认领各自的源，剩下的那一个才是目标屏（单屏同理）。
+ * 抓屏源与 getAllDisplays() 的顺序没有保证一致，不能按索引猜：猜错会让 Agent 看着 B 屏去点 A 屏。
+ */
 export function matchScreenSource<T extends { display_id: string }>(
   sources: readonly T[],
   displayId: string,
@@ -61,15 +65,10 @@ export function matchScreenSource<T extends { display_id: string }>(
 ): T | undefined {
   const exact = sources.find((s) => s.display_id === displayId)
   if (exact) return exact
-  if (sources.length === 1 && displays.length === 1) return sources[0]
   if (sources.length !== displays.length) return undefined
-  const index = displays.findIndex((d) => String(d.id) === displayId)
-  if (index < 0) return undefined
-  const candidate = sources[index]
-  if (candidate.display_id && displays.some((d) => String(d.id) === candidate.display_id)) {
-    return undefined
-  }
-  return candidate
+  if (!displays.some((d) => String(d.id) === displayId)) return undefined
+  const unclaimed = sources.filter((s) => !displays.some((d) => String(d.id) === s.display_id))
+  return unclaimed.length === 1 ? unclaimed[0] : undefined
 }
 
 /** 第一选择：desktopCapturer 缩略图（快，一般 100ms 内） */
