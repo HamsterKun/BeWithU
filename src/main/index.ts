@@ -1,5 +1,5 @@
 import { startBallTopWatchdog } from './windows'
-import { app, BrowserWindow, Menu, desktopCapturer, globalShortcut, screen, session } from 'electron'
+import { app, BrowserWindow, Menu, desktopCapturer, globalShortcut, session } from 'electron'
 import { settingsStore } from './store/settings'
 import { historyStore } from './store/history'
 import {
@@ -23,6 +23,7 @@ import { applyAutoLaunch } from './services/auto-launch'
 import { refreshModelInfo } from './services/model-info'
 import { log } from './logger'
 import { consumeWgcPermission, getPendingWgcPermission, isWgcPermissionRequest } from './vision-grab'
+import { matchScreenSource } from './services/vision'
 import { getBallWindow, rendererFrameMatches } from './windows'
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
@@ -85,11 +86,13 @@ async function boot(): Promise<void> {
       consumeWgcPermission()
       desktopCapturer
         .getSources({ types: ['screen'], thumbnailSize: { width: 8, height: 8 } })
-        .then((sources) => {
-          const match = sources.find((source) => source.display_id === pending.displayId)
-          callback(match && pending.isActive() && rendererFrameMatches(frame, getBallWindow(), 'ball') ? { video: match } : {})
-        })
-        .catch(() => callback({}))
+        .then(
+          (sources) => {
+            const match = matchScreenSource(sources, pending.displayId)
+            callback(match && pending.isActive() && rendererFrameMatches(frame, getBallWindow(), 'ball') ? { video: match } : {})
+          },
+          () => callback({})
+        )
     },
     { useSystemPicker: false }
   )

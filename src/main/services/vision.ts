@@ -53,6 +53,25 @@ function currentDisplay(): Electron.Display {
   return screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
 }
 
+/** 优先按 display_id 精确匹配；Windows/Electron 下 display_id 缺失或错位时，单屏取唯一源，多屏在数量一致且候选源未归属其他已知屏时按索引回退 */
+export function matchScreenSource<T extends { display_id: string }>(
+  sources: readonly T[],
+  displayId: string,
+  displays: readonly Electron.Display[] = screen.getAllDisplays()
+): T | undefined {
+  const exact = sources.find((s) => s.display_id === displayId)
+  if (exact) return exact
+  if (sources.length === 1 && displays.length === 1) return sources[0]
+  if (sources.length !== displays.length) return undefined
+  const index = displays.findIndex((d) => String(d.id) === displayId)
+  if (index < 0) return undefined
+  const candidate = sources[index]
+  if (candidate.display_id && displays.some((d) => String(d.id) === candidate.display_id)) {
+    return undefined
+  }
+  return candidate
+}
+
 /** 第一选择：desktopCapturer 缩略图（快，一般 100ms 内） */
 async function captureThumbnail(display: Electron.Display): Promise<CaptureResult<CapturedImage>> {
   try {
@@ -72,7 +91,8 @@ async function captureThumbnail(display: Electron.Display): Promise<CaptureResul
       return { ok: false, reason: 'empty', message: '没有拿到任何屏幕源' }
     }
 
-    const source = sources.find((s) => s.display_id === String(display.id))
+    const displayId = String(display.id)
+    const source = matchScreenSource(sources, displayId)
     if (!source) {
       return { ok: false, reason: 'empty', message: '找不到光标所在显示器的抓屏源，已跳过截图' }
     }
@@ -93,7 +113,7 @@ async function captureThumbnail(display: Electron.Display): Promise<CaptureResul
         width: size.width,
         height: size.height,
         bytes: jpeg.length,
-        displayId: source.display_id,
+        displayId,
         displayLabel: source.name,
         via: 'thumbnail'
       }
